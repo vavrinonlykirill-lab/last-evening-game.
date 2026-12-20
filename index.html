@@ -1,0 +1,174 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+<title>Саша и Пашка: Последний вечер</title>
+<style>
+:root{--bg:#0d1416;--panel:#1a2527;--line:#40504d;--text:#eeeae0;--muted:#a9b5b0;--accent:#c5d5c2}
+*{box-sizing:border-box}html,body{margin:0;min-height:100%;background:var(--bg);color:var(--text);font-family:Arial,sans-serif;overscroll-behavior:none}
+body{padding:env(safe-area-inset-top) 0 env(safe-area-inset-bottom)}
+.app{width:min(760px,100%);margin:auto;padding:12px 12px 20px}
+.top{display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:8px}
+.kicker{font-size:10px;letter-spacing:.18em;color:#9eb39f;text-transform:uppercase}
+h1{font:normal clamp(25px,7vw,39px)/1.05 Georgia,serif;margin:4px 0}
+.tag{font-size:11px;color:var(--muted)}
+.status{display:flex;gap:7px;flex-wrap:wrap;margin:10px 0}
+.chip{background:#1b2828;border:1px solid #354541;border-radius:20px;padding:7px 10px;font-size:11px;color:#d4ddd4}
+.stage{position:relative}
+canvas{display:block;width:100%;height:auto;aspect-ratio:4/3;background:#1a2928;border:1px solid #4a5b53;border-radius:12px;touch-action:none}
+.sceneName{position:absolute;top:10px;left:10px;background:#0b1110c9;border:1px solid #ffffff24;border-radius:7px;padding:6px 9px;font-size:11px;color:#e4e9df}
+.dialog{background:linear-gradient(145deg,#202c2b,#172021);border:1px solid var(--line);border-radius:11px;padding:13px 14px;margin-top:10px;min-height:108px}
+.dialogTitle{font:normal 20px Georgia,serif;color:#dce7d8;margin-bottom:6px}
+.dialogText{font:14px/1.48 Georgia,serif;color:#e8e7de}
+.controls{display:grid;grid-template-columns: minmax(150px,1fr) minmax(150px,1fr);gap:10px;margin-top:10px}
+.pad{display:grid;grid-template-columns:repeat(3,1fr);grid-template-rows:repeat(2,49px);gap:5px}
+button{border:1px solid #52675b;border-radius:9px;background:#293a32;color:#f1f0e9;font-weight:bold;font-size:13px;touch-action:manipulation;user-select:none;-webkit-user-select:none}
+button:active{background:#526b59}
+.pad button{font-size:19px}
+.pad .blank{visibility:hidden}
+.actionGrid{display:grid;grid-template-columns:1fr 1fr;gap:5px}
+.actionGrid button{min-height:49px;padding:6px}
+.primary{background:#405b49;border-color:#78927a}
+.choices{display:grid;gap:7px;margin-top:9px}
+.choice{padding:12px;text-align:left;font-size:13px;line-height:1.35;background:#25312e}
+.choice:disabled{opacity:.55}
+.bottom{display:flex;gap:7px;margin-top:9px}
+.bottom button{flex:1;padding:10px 6px;font-size:11px}
+.hint{font-size:11px;line-height:1.4;color:#9eaaa4;margin:10px 2px 0}
+.hidden{display:none!important}
+@media(max-width:370px){.app{padding:9px}.controls{grid-template-columns:1fr 1fr;gap:6px}.pad{grid-template-rows:repeat(2,44px)}.actionGrid button{min-height:44px;font-size:11px}.dialogText{font-size:13px}}
+</style>
+</head>
+<body>
+<div class="app">
+ <div class="top"><div><div class="kicker">Интерактивная история · Сморгонь</div><h1>Последний вечер</h1><div class="tag">Саша и Пашка · история о любви, которая закончилась</div></div></div>
+ <div class="status">
+  <span class="chip" id="chapter">Глава 1 · Вечер</span>
+  <span class="chip" id="hero">Герой: Саша</span>
+  <span class="chip" id="progress">Воспоминания: 0/3</span>
+ </div>
+ <div class="stage">
+  <canvas id="world" width="720" height="540"></canvas>
+  <div class="sceneName" id="location">Улица Советская</div>
+ </div>
+ <section class="dialog" aria-live="polite">
+  <div class="dialogTitle" id="title">Город помнит</div>
+  <div class="dialogText" id="text">Вечерняя Сморгонь медленно загорается фонарями...</div>
+ </section>
+ <div class="controls" id="controls">
+  <div class="pad">
+   <button class="blank" tabindex="-1"></button><button data-dir="up">▲</button><button class="blank" tabindex="-1"></button>
+   <button data-dir="left">◀</button><button data-dir="down">▼</button><button data-dir="right">▶</button>
+  </div>
+  <div class="actionGrid">
+   <button id="interact" class="primary">ДЕЙСТВИЕ</button>
+   <button id="switch">СМЕНИТЬ<br>ГЕРОЯ</button>
+   <button id="journal">ДНЕВНИК</button>
+   <button id="sound">ЗВУК: ВЫКЛ.</button>
+  </div>
+ </div>
+ <div class="choices hidden" id="choices"></div>
+ <div class="bottom">
+  <button id="restart">НАЧАТЬ ЗАНОВО</button>
+  <button id="skip">ПРОДОЛЖИТЬ ИСТОРИЮ</button>
+ </div>
+ <p class="hint">Передвигай героя стрелками. Подойди к светящемуся месту или персонажу и нажми «ДЕЙСТВИЕ». В важных сценах появятся варианты выбора. Все концовки разные, но каждая означает расставание.</p>
+</div>
+<script>
+const canvas=document.getElementById('world'),ctx=canvas.getContext('2d');
+const $=id=>document.getElementById(id);
+const ui={chapter:$('chapter'),hero:$('hero'),progress:$('progress'),location:$('location'),title:$('title'),text:$('text'),choices:$('choices'),controls:$('controls')};
+const W=720,H=540;
+let scene='street',active='sasha',dialogueMode=false,ending=false,found=new Set(),choicePath=[],sound=false,step=0;
+const people={
+ sasha:{name:'Саша',x:95,y:410,color:'#d7b49f',speed:3.0,face:1},
+ pashka:{name:'Пашка',x:625,y:410,color:'#9db7c2',speed:3.0,face:-1}
+};
+let objects=[];
+const scenes={
+ street:{chapter:'Глава 1 · Вечер',location:'Улица Советская',title:'Город помнит',text:'Вечерняя Сморгонь медленно загорается фонарями. Саша и Пашка идут рядом, но между ними уже больше тишины, чем слов. Найди три воспоминания на этой улице.',spots:[{x:170,y:170,id:'memory1',label:'Скамейка'},{x:500,y:160,id:'memory2',label:'Фонарь'},{x:350,y:390,id:'memory3',label:'Остановка'}]},
+ cafe:{chapter:'Глава 2 · Разговор',location:'Старая кофейня',title:'За знакомым столиком',text:'Здесь они когда-то строили планы. Теперь Саша хочет услышать правду. Пашка снова говорит, что всё исправит, но доверие нельзя вернуть одними обещаниями.',spots:[{x:355,y:275,id:'talk',label:'Поговорить'}]},
+ home:{chapter:'Глава 3 · Точка',location:'Подъезд их дома',title:'За закрытой дверью',text:'Саша вспоминает ссоры, ложь, измены и моменты, когда ей было страшно. Она больше не считает, что обязана терпеть это ради прошлого.',spots:[{x:360,y:260,id:'decision',label:'Решение'}]},
+ station:{chapter:'Эпилог',location:'Сморгонский вокзал',title:'Два билета в разные стороны',text:'Наступило утро. Их дороги расходятся. Осталось решить, каким будет последнее прощание.',spots:[{x:360,y:270,id:'final',label:'Прощание'}]}
+};
+function say(title,text,choices=[]){ui.title.textContent=title;ui.text.textContent=text;ui.choices.innerHTML='';dialogueMode=choices.length>0;ui.choices.classList.toggle('hidden',!choices.length);choices.forEach(([label,fn])=>{let b=document.createElement('button');b.className='choice';b.textContent=label;b.onclick=fn;ui.choices.appendChild(b)});if(choices.length)ui.controls.classList.add('hidden');else ui.controls.classList.remove('hidden')}
+function update(){
+ const s=scenes[scene];ui.chapter.textContent=s.chapter;ui.location.textContent=s.location;ui.hero.textContent='Герой: '+people[active].name;ui.progress.textContent='Воспоминания: '+found.size+'/3';
+}
+function setScene(name,title,text){scene=name;people.sasha.x=90;people.sasha.y=410;people.pashka.x=630;people.pashka.y=410;update();say(title||scenes[name].title,text||scenes[name].text);draw()}
+function nearSpot(){let p=people[active];return (scenes[scene].spots||[]).find(o=>Math.hypot(p.x-o.x,p.y-o.y)<65)}
+function interact(){
+ if(dialogueMode||ending)return;
+ const o=nearSpot();
+ if(!o){say('Тихая улица','Здесь только вечерний ветер и далёкий шум машин. Подойди ближе к отмеченному месту.');return}
+ if(o.id.startsWith('memory')){
+  if(found.has(o.id)){say('Воспоминание','Ты уже сохранил этот момент.');return}
+  found.add(o.id);update();
+  const lines={memory1:'На этой скамейке они впервые признались друг другу, что боятся потерять то, что между ними есть.',memory2:'Под этим фонарём Пашка однажды укрыл Сашу своим шарфом. Тогда его обещания казались настоящими.',memory3:'На остановке они смеялись над глупой шуткой и мечтали о будущем. Теперь это только память.'};
+  say('Найдено воспоминание',lines[o.id]+' Светлые моменты были настоящими. Но они не отменяют того, что случилось позже.');return
+ }
+ if(o.id==='talk'){
+  say('Разговор', '— Я пил, употреблял, изменял. Я знаю, что причинил тебе боль, — говорит Пашка. Саша смотрит на него и понимает: признание ещё не означает перемен.',[
+   ['Саша спокойно выслушивает его',()=>{choicePath.push('heard');say('Тишина','Она слушает, но больше не обещает ждать.');}],
+   ['Саша говорит, что больше не верит словам',()=>{choicePath.push('truth');say('Честность','— Мне нужны были поступки, а не новые обещания, — отвечает она.');}]
+  ]);return
+ }
+ if(o.id==='decision'){
+  say('Что делать дальше?', 'Саша может выбрать, как уйти из этих отношений. Ни один вариант не возвращает прошлое, но каждый открывает другую дорогу.',[
+   ['Уйти тихо, оставив ключи и письмо',()=>{choicePath.push('quiet');setScene('station','Без лишних слов','Саша оставила короткое письмо. Она не стала ждать ответа и уехала к близким.');}],
+   ['Сказать всё прямо и поставить точку',()=>{choicePath.push('direct');setScene('station','Последний разговор','Саша сказала, что любовь не оправдывает ложь и насилие. Пашка не нашёл ответа.');}],
+   ['Попросить близкого человека быть рядом и помочь уйти',()=>{choicePath.push('safe');setScene('station','Не одной','Саша не стала встречаться с Пашкой наедине. Близкий человек помог ей спокойно и безопасно уехать.');}]
+  ]);return
+ }
+ if(o.id==='final')finalChoice();
+}
+function finalChoice(){
+ let choices=[
+ ['Они прощаются у платформы',()=>finish('platform')],
+ ['Саша уезжает, не дожидаясь встречи',()=>finish('alone')],
+ ['Они обмениваются последним сообщением',()=>finish('message')]
+ ];
+ say('Последняя развилка','Поезд скоро отправится. Пашка стоит в стороне. Саша знает: это конец их общей истории.',choices)
+}
+function finish(type){
+ ending=true;ui.controls.classList.add('hidden');ui.choices.classList.add('hidden');
+ let t='';
+ if(type==='platform')t='Они встретились у платформы. Пашка хотел попросить ещё один шанс, но Саша лишь сказала: «Я правда тебя любила. Но рядом с тобой я теряла себя». Поезд увёз её в другую сторону. Пашка остался на пустой платформе. Их история закончилась без примирения.';
+ if(type==='alone')t='Саша села в вагон одна. За окном поплыли знакомые дома Сморгони. Пашка так и не пришёл. Она плакала тихо, глядя на город, который хранил слишком много воспоминаний. Иногда прощание происходит без последней встречи.';
+ if(type==='message')t='Телефон Саши коротко завибрировал: «Прости. Береги себя». Она ответила: «И ты. Но вместе мы больше не будем». Сообщение стало последним. Их чувства не исчезли за одну ночь, но отношения закончились.';
+ say('КОНЕЦ · Две разные дороги',t+'\\n\\nСаша и Пашка расстались. У каждого теперь своя жизнь, а прошлое останется прошлым.',[['Пройти историю заново',restart]]);
+ ui.chapter.textContent='Эпилог · Концовка '+({platform:'I',alone:'II',message:'III'}[type]);ui.progress.textContent='История завершена';draw();
+}
+function restart(){scene='street';active='sasha';dialogueMode=false;ending=false;found=new Set();choicePath=[];people.sasha.x=95;people.sasha.y=410;people.pashka.x=625;people.pashka.y=410;update();ui.controls.classList.remove('hidden');say(scenes.street.title,scenes.street.text);draw()}
+function switchHero(){if(dialogueMode||ending)return;active=active==='sasha'?'pashka':'sasha';update();say('Смена героя','Теперь ты управляешь персонажем: '+people[active].name+'. Подойди к светящимся точкам или к месту действия.')}
+function move(dx,dy){if(dialogueMode||ending)return;let p=people[active];let nx=Math.max(35,Math.min(685,p.x+dx)),ny=Math.max(45,Math.min(495,p.y+dy));if(!collide(nx,ny)) {p.x=nx;p.y=ny;}draw()}
+function collide(x,y){return [[0,0,720,28],[0,512,720,28],[0,0,25,540],[695,0,25,540],[100,80,150,18],[460,80,160,18],[100,210,18,125],[260,185,18,180],[450,185,18,180],[590,205,18,120],[310,440,120,18]].some(([a,b,w,h])=>x+12>a&&x-12<a+w&&y+12>b&&y-12<b+h)}
+function draw(){
+ const s=scenes[scene];ctx.clearRect(0,0,W,H);
+ let g=ctx.createLinearGradient(0,0,0,H);g.addColorStop(0,scene==='station'?'#27383b':'#192b2a');g.addColorStop(1,'#0e1719');ctx.fillStyle=g;ctx.fillRect(0,0,W,H);
+ // distant town silhouettes
+ for(let i=0;i<12;i++){let x=i*68-15,h=70+(i*37%100);ctx.fillStyle=i%2?'#253532':'#202f2e';ctx.fillRect(x,105-h/3,52,h);for(let yy=120-h/3;yy<105-h/3+h-12;yy+=19)for(let xx=x+9;xx<x+45;xx+=17){ctx.fillStyle=(i+xx+yy)%3?'#b5b18a55':'#273b35';ctx.fillRect(xx,yy,6,8)}}
+ // street
+ ctx.fillStyle='#34403a';ctx.fillRect(25,285,670,120);ctx.fillStyle='#65706422';ctx.fillRect(25,320,670,2);
+ // buildings/blocks
+ [[40,55,170,135],[260,45,165,135],[470,55,205,125],[55,420,190,75],[470,420,190,75]].forEach((r,i)=>{ctx.fillStyle=i%2?'#35443e':'#2d3d38';ctx.fillRect(...r);ctx.strokeStyle='#52635a';ctx.strokeRect(...r)});
+ // warm lamps
+ [[175,235],[360,235],[550,235],[90,395],[630,395]].forEach(([x,y])=>{let a=ctx.createRadialGradient(x,y,2,x,y,70);a.addColorStop(0,'#e1d3a055');a.addColorStop(1,'#e1d3a000');ctx.fillStyle=a;ctx.fillRect(x-70,y-70,140,140);ctx.strokeStyle='#9d9b7c';ctx.lineWidth=3;ctx.beginPath();ctx.moveTo(x,y-42);ctx.lineTo(x,y-7);ctx.stroke();ctx.fillStyle='#d9c99a';ctx.beginPath();ctx.arc(x,y,5,0,7);ctx.fill()});
+ if(scene==='station'){ctx.fillStyle='#5d6862';for(let x=70;x<670;x+=120){ctx.fillRect(x,105,6,330);ctx.fillRect(x-30,105,65,6)}ctx.fillStyle='#9baf9c';ctx.fillRect(45,145,630,7);ctx.fillStyle='#d6d7c7';ctx.font='20px Georgia';ctx.fillText('СМОРГОНЬ',285,125)}
+ (s.spots||[]).forEach(o=>{let pulse=5+Math.sin(Date.now()/240)*2;ctx.beginPath();ctx.arc(o.x,o.y,15+pulse,0,Math.PI*2);ctx.strokeStyle=o.id.startsWith('memory')?'#d7d2a0aa':'#b2c9b0aa';ctx.lineWidth=2;ctx.stroke();ctx.fillStyle=o.id.startsWith('memory')?'#e7dca4':'#c3d6c1';ctx.beginPath();ctx.arc(o.x,o.y,5,0,7);ctx.fill();ctx.font='12px Arial';ctx.fillStyle='#e7e8df';ctx.textAlign='center';ctx.fillText(o.label,o.x,o.y-25)});
+ for(let [id,p] of Object.entries(people)){ctx.beginPath();ctx.arc(p.x,p.y,15,0,7);ctx.fillStyle=p.color;ctx.fill();ctx.lineWidth=id===active?4:2;ctx.strokeStyle=id===active?'#f4e3a8':'#18201d';ctx.stroke();ctx.fillStyle='#1b2420';ctx.beginPath();ctx.arc(p.x-5,p.y-2,1.7,0,7);ctx.arc(p.x+5,p.y-2,1.7,0,7);ctx.fill();ctx.textAlign='center';ctx.font='13px Arial';ctx.fillStyle='#f0eee6';ctx.fillText(p.name,p.x,p.y-24)}
+ ctx.textAlign='left';
+}
+let held={up:false,down:false,left:false,right:false},raf=0;
+function loop(){if(!dialogueMode&&!ending){let dx=(held.right?1:0)-(held.left?1:0),dy=(held.down?1:0)-(held.up?1:0);if(dx&&dy){dx*=.707;dy*=.707}if(dx||dy)move(dx*people[active].speed,dy*people[active].speed)}raf=requestAnimationFrame(loop)}
+document.querySelectorAll('[data-dir]').forEach(b=>{let d=b.dataset.dir;const on=e=>{e.preventDefault();held[d]=true},off=e=>{e.preventDefault();held[d]=false};b.addEventListener('pointerdown',on);['pointerup','pointercancel','pointerleave'].forEach(ev=>b.addEventListener(ev,off))});
+$('interact').onclick=interact;$('switch').onclick=switchHero;$('restart').onclick=restart;
+$('skip').onclick=()=>{if(scene==='street'){if(found.size<3){say('Сначала воспоминания','Найди три светящиеся точки на улице.');return}setScene('cafe')}else if(scene==='cafe')setScene('home');else if(scene==='home')interact();else finalChoice()};
+$('journal').onclick=()=>say('Дневник Саши',found.size?('Сохранённые воспоминания: '+[...found].map(x=>({memory1:'скамейка',memory2:'фонарь',memory3:'остановка'}[x])).join(', ')+'.'):'Пока здесь пусто. На улице спрятаны три воспоминания.');
+$('sound').onclick=()=>{sound=!sound;$('sound').textContent='ЗВУК: '+(sound?'ВКЛ.':'ВЫКЛ.');say('Звуковая дорожка',sound?'В этой версии звук не добавлен, чтобы игра спокойно работала на телефоне.':'Звук выключен.')};
+document.addEventListener('keydown',e=>{let k=e.key.toLowerCase();if(k==='arrowup'||k==='w')held.up=true;if(k==='arrowdown'||k==='s')held.down=true;if(k==='arrowleft'||k==='a')held.left=true;if(k==='arrowright'||k==='d')held.right=true;if(k==='e'||k===' '){e.preventDefault();interact()}if(k==='tab'){e.preventDefault();switchHero()}});
+document.addEventListener('keyup',e=>{let k=e.key.toLowerCase();if(k==='arrowup'||k==='w')held.up=false;if(k==='arrowdown'||k==='s')held.down=false;if(k==='arrowleft'||k==='a')held.left=false;if(k==='arrowright'||k==='d')held.right=false});
+update();say(scenes.street.title,scenes.street.text);draw();loop();
+</script>
+</body></html>
