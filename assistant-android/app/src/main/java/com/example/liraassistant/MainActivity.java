@@ -4,6 +4,7 @@ import android.Manifest;
 import android.app.Activity;
 import android.content.Intent;
 import android.content.pm.PackageManager;
+import android.net.Uri;
 import android.os.Bundle;
 import android.provider.MediaStore;
 import android.provider.Settings;
@@ -41,7 +42,7 @@ public class MainActivity extends Activity {
                 ttsReady = true;
             }
         });
-        addMessage("Лира", "Я пока работаю в базовом режиме. Могу открыть настройки, камеру, браузер или YouTube. Подключение ИИ добавим отдельным защищённым этапом.");
+        addMessage("Лира", "Я обновилась. Могу открывать приложения и системные разделы телефона. Напиши «помощь», чтобы увидеть команды.");
     }
 
     private void buildUi() {
@@ -119,7 +120,7 @@ public class MainActivity extends Activity {
 
     private void startListening() {
         if (!SpeechRecognizer.isRecognitionAvailable(this)) {
-            reply("На телефоне не найден сервис распознавания речи. Можно пока вводить команды текстом.");
+            reply("На телефоне не найден сервис распознавания речи. Можно вводить команды текстом.");
             return;
         }
         if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
@@ -134,7 +135,9 @@ public class MainActivity extends Activity {
             @Override public void onRmsChanged(float rmsdB) { }
             @Override public void onBufferReceived(byte[] buffer) { }
             @Override public void onEndOfSpeech() { }
-            @Override public void onError(int error) { runOnUiThread(() -> Toast.makeText(MainActivity.this, "Не удалось распознать речь. Попробуй ещё раз.", Toast.LENGTH_SHORT).show()); }
+            @Override public void onError(int error) {
+                runOnUiThread(() -> Toast.makeText(MainActivity.this, "Не удалось распознать речь. Попробуй ещё раз.", Toast.LENGTH_SHORT).show());
+            }
             @Override public void onResults(Bundle results) {
                 ArrayList<String> matches = results.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION);
                 if (matches != null && !matches.isEmpty()) {
@@ -152,36 +155,75 @@ public class MainActivity extends Activity {
         recognizer.startListening(intent);
     }
 
-    private void handleCommand(String raw) {
-        String s = raw.toLowerCase(Locale.ROOT);
+    private boolean hasAny(String text, String... words) {
+        for (String word : words) if (text.contains(word)) return true;
+        return false;
+    }
+
+    private void openSystem(String action, String message) {
         try {
-            if (s.contains("настройк")) {
-                startActivity(new Intent(Settings.ACTION_SETTINGS));
-                reply("Открываю настройки телефона.");
-            } else if (s.contains("камер")) {
-                Intent camera = new Intent(MediaStore.ACTION_IMAGE_CAPTURE);
-                if (camera.resolveActivity(getPackageManager()) != null) startActivity(camera);
-                else reply("Камера не найдена.");
-            } else if (s.contains("браузер") || s.contains("интернет")) {
-                openWeb("https://www.google.com");
-                reply("Открываю браузер.");
-            } else if (s.contains("ютуб") || s.contains("youtube")) {
-                openWeb("https://www.youtube.com");
-                reply("Открываю YouTube.");
-            } else if (s.contains("привет")) {
-                reply("Привет. Пока я умею выполнять несколько локальных команд. Следующий этап — подключение ИИ.");
-            } else if (s.contains("помощь") || s.contains("что умеешь")) {
-                reply("Скажи: открой настройки, открой камеру, открой браузер или открой YouTube.");
-            } else {
-                reply("Пока не знаю эту команду. Напиши «помощь», чтобы увидеть доступные действия.");
-            }
+            startActivity(new Intent(action));
+            reply(message);
         } catch (Exception e) {
-            reply("Не получилось выполнить команду. Возможно, на телефоне нет подходящего приложения.");
+            reply("Этот раздел настроек недоступен на данной версии Android.");
         }
     }
 
+    private void openApp(String packageName, String fallbackUrl, String label) {
+        try {
+            Intent launch = getPackageManager().getLaunchIntentForPackage(packageName);
+            if (launch != null) {
+                startActivity(launch);
+                reply("Открываю " + label + ".");
+            } else {
+                openWeb(fallbackUrl);
+                reply(label + " не найдено как установленное приложение. Открываю страницу в браузере.");
+            }
+        } catch (Exception e) {
+            reply("Не получилось открыть " + label + ".");
+        }
+    }
+
+    private void launchIntent(Intent intent, String error) {
+        if (intent.resolveActivity(getPackageManager()) != null) startActivity(intent);
+        else reply(error);
+    }
+
     private void openWeb(String url) {
-        startActivity(new Intent(Intent.ACTION_VIEW, android.net.Uri.parse(url)));
+        launchIntent(new Intent(Intent.ACTION_VIEW, Uri.parse(url)), "Не удалось открыть ссылку.");
+    }
+
+    private void handleCommand(String raw) {
+        String s = raw.toLowerCase(Locale.ROOT).replace("ё", "е").trim();
+        if (hasAny(s, "помощь", "что умеешь", "какие команды")) {
+            reply("Команды: открой настройки, Bluetooth, Wi-Fi, камеру, галерею, Telegram, YouTube, браузер. Также могу открыть приложение телефона для ручного набора номера. Примеры: «открой Telegram», «покажи фото», «позвони».");
+        } else if (hasAny(s, "bluetooth", "блютуз")) {
+            openSystem(Settings.ACTION_BLUETOOTH_SETTINGS, "Открываю настройки Bluetooth. Переключатель включается там вручную.");
+        } else if (hasAny(s, "wi-fi", "вайфай", "вай фай", "интернет настройки")) {
+            openSystem(Settings.ACTION_WIFI_SETTINGS, "Открываю настройки Wi-Fi.");
+        } else if (hasAny(s, "настройк")) {
+            openSystem(Settings.ACTION_SETTINGS, "Открываю настройки телефона.");
+        } else if (hasAny(s, "камер")) {
+            launchIntent(new Intent(MediaStore.ACTION_IMAGE_CAPTURE), "Не удалось открыть камеру.");
+            reply("Запускаю камеру.");
+        } else if (hasAny(s, "галере", "фото", "снимк")) {
+            Intent gallery = new Intent(Intent.ACTION_GET_CONTENT);
+            gallery.setType("image/*");
+            launchIntent(gallery, "Не удалось открыть выбор фотографий.");
+        } else if (hasAny(s, "telegram", "телеграм", "телегу")) {
+            openApp("org.telegram.messenger", "https://t.me", "Telegram");
+        } else if (hasAny(s, "youtube", "ютуб")) {
+            openApp("com.google.android.youtube", "https://www.youtube.com", "YouTube");
+        } else if (hasAny(s, "chrome", "браузер", "интернет")) {
+            openApp("com.android.chrome", "https://www.google.com", "браузер");
+        } else if (hasAny(s, "позвони", "набери", "телефон", "звонок")) {
+            launchIntent(new Intent(Intent.ACTION_DIAL), "Не удалось открыть приложение телефона.");
+            reply("Открываю номеронабиратель. Номер и сам звонок подтвердишь на телефоне.");
+        } else if (hasAny(s, "привет")) {
+            reply("Привет. Я уже умею выполнять несколько действий на телефоне. Следующий крупный этап — подключение полноценного ИИ.");
+        } else {
+            reply("Эту команду я пока не понимаю. Напиши «помощь», чтобы увидеть список доступных действий.");
+        }
     }
 
     private void reply(String text) {
